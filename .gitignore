@@ -1,0 +1,73 @@
+# ===== Dépendances =====
+node_modules/
+.pnp
+.pnp.js
+.yarn/
+.pnpm-store/
+
+# ===== Variables d'environnement et secrets =====
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+secrets/
+
+# ===== Prisma =====
+# Client généré (régénéré par `npm run prisma:generate`)
+src/generated/
+# Les migrations (prisma/migrations/) DOIVENT rester versionnées
+
+# ===== Logs =====
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.pm2/
+
+# ===== Tests et couverture =====
+coverage/
+.nyc_output/
+test-results/
+
+# ===== Build et fichiers temporaires =====
+dist/
+build/
+out/
+tmp/
+temp/
+.cache/
+*.tsbuildinfo
+*.tgz
+
+# ===== Données locales =====
+uploads/
+backups/
+*.dump
+*.sql.gz
+*.sqlite
+*.sqlite3
+*.db
+
+# ===== Éditeurs et IDE =====
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.swp
+*.swo
+*~
+
+# ===== Système d'exploitation =====
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ===== Outils divers =====
+.eslintcache
+.vitest/
+*.local
