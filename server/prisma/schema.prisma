@@ -1,0 +1,388 @@
+
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+  AGENT
+  TECHNICIAN
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum CustomerCategory {
+  RESIDENTIAL
+  COMMERCIAL
+  INDUSTRIAL
+}
+
+enum MeterStatus {
+  INACTIVE
+  ACTIVE
+  DISCONNECTED
+  TAMPERED
+  RETIRED
+}
+
+enum Currency {
+  USD
+  CDF
+}
+
+enum TransactionStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  CANCELLED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  CASH
+  MPESA
+  AIRTEL_MONEY
+  ORANGE_MONEY
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+}
+
+enum TokenType {
+  CREDIT
+  MAINTENANCE
+}
+
+enum TokenStatus {
+  GENERATED
+  DELIVERED
+  USED
+  EXPIRED
+  CANCELLED
+}
+
+enum AlertType {
+  LOW_CREDIT
+  TAMPER
+  REVERSE_FLOW
+  OVERLOAD
+  OFFLINE
+  PAYMENT_FAILED
+}
+
+enum AlertSeverity {
+  INFO
+  WARNING
+  CRITICAL
+}
+
+enum AlertStatus {
+  OPEN
+  ACKNOWLEDGED
+  RESOLVED
+}
+
+
+
+model Utility {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @unique
+  code      String   @unique
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users        User[]
+  agents       Agent[]
+  customers    Customer[]
+  meters       Meter[]
+  tariffs      Tariff[]
+  transactions Transaction[]
+  alerts       Alert[]
+
+  @@map("utilities")
+}
+
+// ---------------------------------------------------------------
+// Utilisateurs et agents
+// ---------------------------------------------------------------
+
+model User {
+  id           String     @id @default(uuid()) @db.Uuid
+  utilityId    String?    @db.Uuid
+  email        String     @unique
+  passwordHash String
+  firstName    String
+  lastName     String
+  phone        String?
+  role         Role
+  status       UserStatus @default(ACTIVE)
+  lastLoginAt  DateTime?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  utility               Utility?      @relation(fields: [utilityId], references: [id])
+  agent                 Agent?
+  installedMeters       Meter[]       @relation("MeterInstaller")
+  initiatedTransactions Transaction[] @relation("TransactionInitiator")
+  resolvedAlerts        Alert[]       @relation("AlertResolver")
+  auditLogs             AuditLog[]
+
+  @@index([utilityId])
+  @@map("users")
+}
+
+model Agent {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @unique @db.Uuid
+  utilityId      String   @db.Uuid
+  code           String   @unique
+  shopName       String?
+  address        String?
+  balance        Decimal  @default(0) @db.Decimal(12, 2)
+  commissionRate Decimal  @default(0) @db.Decimal(5, 2)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  user         User          @relation(fields: [userId], references: [id])
+  utility      Utility       @relation(fields: [utilityId], references: [id])
+  transactions Transaction[]
+
+  @@index([utilityId])
+  @@map("agents")
+}
+
+// ---------------------------------------------------------------
+// Clients, compteurs, tarifs
+// ---------------------------------------------------------------
+
+model Customer {
+  id             String           @id @default(uuid()) @db.Uuid
+  utilityId      String           @db.Uuid
+  customerNumber String           @unique
+  firstName      String
+  lastName       String
+  phone          String?
+  email          String?
+  address        String
+  city           String?
+  commune        String?
+  category       CustomerCategory @default(RESIDENTIAL)
+  isActive       Boolean          @default(true)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  utility      Utility       @relation(fields: [utilityId], references: [id])
+  meters       Meter[]
+  transactions Transaction[]
+
+  @@index([utilityId])
+  @@index([phone])
+  @@map("customers")
+}
+
+model Tariff {
+  id            String           @id @default(uuid()) @db.Uuid
+  utilityId     String           @db.Uuid
+  name          String
+  category      CustomerCategory
+  currency      Currency         @default(USD)
+  fixedFee      Decimal          @default(0) @db.Decimal(12, 2)
+  taxRate       Decimal          @default(0) @db.Decimal(5, 2)
+  effectiveFrom DateTime
+  effectiveTo   DateTime?
+  isActive      Boolean          @default(true)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  utility      Utility       @relation(fields: [utilityId], references: [id])
+  blocks       TariffBlock[]
+  meters       Meter[]
+  transactions Transaction[]
+
+  @@index([utilityId, category])
+  @@map("tariffs")
+}
+
+// Tranches de consommation (tarif progressif). Une seule tranche = prix fixe.
+model TariffBlock {
+  id          String   @id @default(uuid()) @db.Uuid
+  tariffId    String   @db.Uuid
+  fromKwh     Decimal  @db.Decimal(12, 3)
+  toKwh       Decimal? @db.Decimal(12, 3)
+  pricePerKwh Decimal  @db.Decimal(12, 4)
+
+  tariff Tariff @relation(fields: [tariffId], references: [id], onDelete: Cascade)
+
+  @@unique([tariffId, fromKwh])
+  @@map("tariff_blocks")
+}
+
+model Meter {
+  id               String      @id @default(uuid()) @db.Uuid
+  utilityId        String      @db.Uuid
+  customerId       String?     @db.Uuid
+  tariffId         String      @db.Uuid
+  meterNumber      String      @unique
+  serialNumber     String?
+  model            String?
+  status           MeterStatus @default(INACTIVE)
+  creditBalanceKwh Decimal     @default(0) @db.Decimal(12, 3)
+  installedAt      DateTime?
+  installedById    String?     @db.Uuid
+  latitude         Decimal?    @db.Decimal(9, 6)
+  longitude        Decimal?    @db.Decimal(9, 6)
+  lastSeenAt       DateTime?
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  utility      Utility       @relation(fields: [utilityId], references: [id])
+  customer     Customer?     @relation(fields: [customerId], references: [id])
+  tariff       Tariff        @relation(fields: [tariffId], references: [id])
+  installedBy  User?         @relation("MeterInstaller", fields: [installedById], references: [id])
+  transactions Transaction[]
+  tokens       Token[]
+  alerts       Alert[]
+
+  @@index([utilityId])
+  @@index([customerId])
+  @@index([status])
+  @@map("meters")
+}
+
+// ---------------------------------------------------------------
+// Ventes, paiements, jetons
+// ---------------------------------------------------------------
+
+model Transaction {
+  id            String            @id @default(uuid()) @db.Uuid
+  reference     String            @unique
+  utilityId     String            @db.Uuid
+  meterId       String            @db.Uuid
+  customerId    String?           @db.Uuid
+  agentId       String?           @db.Uuid
+  initiatedById String?           @db.Uuid
+  tariffId      String            @db.Uuid
+  amount        Decimal           @db.Decimal(12, 2)
+  currency      Currency
+  exchangeRate  Decimal?          @db.Decimal(12, 4)
+  fixedFee      Decimal           @default(0) @db.Decimal(12, 2)
+  taxAmount     Decimal           @default(0) @db.Decimal(12, 2)
+  netAmount     Decimal           @db.Decimal(12, 2)
+  kwh           Decimal           @db.Decimal(12, 3)
+  status        TransactionStatus @default(PENDING)
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  completedAt   DateTime?
+
+  utility     Utility   @relation(fields: [utilityId], references: [id])
+  meter       Meter     @relation(fields: [meterId], references: [id])
+  customer    Customer? @relation(fields: [customerId], references: [id])
+  agent       Agent?    @relation(fields: [agentId], references: [id])
+  initiatedBy User?     @relation("TransactionInitiator", fields: [initiatedById], references: [id])
+  tariff      Tariff    @relation(fields: [tariffId], references: [id])
+  payment     Payment?
+  token       Token?
+
+  @@index([meterId, createdAt])
+  @@index([agentId, createdAt])
+  @@index([utilityId, createdAt])
+  @@index([status])
+  @@map("transactions")
+}
+
+model Payment {
+  id                String        @id @default(uuid()) @db.Uuid
+  transactionId     String        @unique @db.Uuid
+  method            PaymentMethod
+  status            PaymentStatus @default(PENDING)
+  amount            Decimal       @db.Decimal(12, 2)
+  currency          Currency
+  phoneNumber       String?
+  providerReference String?       @unique
+  rawResponse       Json?
+  paidAt            DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  transaction Transaction @relation(fields: [transactionId], references: [id])
+
+  @@index([status])
+  @@map("payments")
+}
+
+model Token {
+  id            String      @id @default(uuid()) @db.Uuid
+  transactionId String      @unique @db.Uuid
+  meterId       String      @db.Uuid
+  // Jeton de 20 chiffres (norme STS). À protéger : ne jamais le journaliser.
+  tokenValue    String      @unique
+  type          TokenType   @default(CREDIT)
+  status        TokenStatus @default(GENERATED)
+  kwh           Decimal     @db.Decimal(12, 3)
+  expiresAt     DateTime?
+  usedAt        DateTime?
+  createdAt     DateTime    @default(now())
+
+  transaction Transaction @relation(fields: [transactionId], references: [id])
+  meter       Meter       @relation(fields: [meterId], references: [id])
+
+  @@index([meterId, status])
+  @@map("tokens")
+}
+
+// ---------------------------------------------------------------
+// Alertes et audit
+// ---------------------------------------------------------------
+
+model Alert {
+  id           String        @id @default(uuid()) @db.Uuid
+  utilityId    String        @db.Uuid
+  meterId      String?       @db.Uuid
+  type         AlertType
+  severity     AlertSeverity @default(WARNING)
+  status       AlertStatus   @default(OPEN)
+  message      String
+  createdAt    DateTime      @default(now())
+  resolvedAt   DateTime?
+  resolvedById String?       @db.Uuid
+
+  utility    Utility @relation(fields: [utilityId], references: [id])
+  meter      Meter?  @relation(fields: [meterId], references: [id])
+  resolvedBy User?   @relation("AlertResolver", fields: [resolvedById], references: [id])
+
+  @@index([utilityId, status])
+  @@index([meterId])
+  @@map("alerts")
+}
+
+model AuditLog {
+  id        BigInt   @id @default(autoincrement())
+  userId    String?  @db.Uuid
+  action    String
+  entity    String
+  entityId  String?
+  metadata  Json?
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([entity, entityId])
+  @@index([userId, createdAt])
+  @@map("audit_logs")
+}
